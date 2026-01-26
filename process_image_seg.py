@@ -23,9 +23,15 @@ def main():
     parser.add_argument('--mode', type=str, default='training', help='Dataset mode: training / validation / test')
     parser.add_argument('--output_dir', type=str, default='./waymo/', help='Output directory for processed images and segmentations')
     parser.add_argument('--workers', type=int, default=4, help='Number of parallel processes')
+    parser.add_argument('--no_rgb', action='store_true', help='If set, do not process RGB images')
+    parser.add_argument('--no_semseg', action='store_true', help='If set, do not process semantic segmentations')
+    parser.add_argument('--no_instance', action='store_true', help='If set, do not process instance segmentations')
     
     args = parser.parse_args()
     mode = args.mode
+    no_rgb = args.no_rgb
+    no_semseg = args.no_semseg
+    no_instance = args.no_instance
     
     assert mode in ['training', 'validation', 'test'], "Mode must be one of: training, validation, test"
     
@@ -34,6 +40,7 @@ def main():
 
     os.makedirs(os.path.join(output_dir, 'images'), exist_ok=True)
     os.makedirs(os.path.join(output_dir, 'semseg'), exist_ok=True)
+    os.makedirs(os.path.join(output_dir, 'insseg'), exist_ok=True)
 
     df = pd.read_csv(path, header=None, names=['context_name', 'ts'])
     all_contexts = df['context_name'].unique().tolist()
@@ -68,7 +75,7 @@ def main():
         final_images = []
         final_segmentations = []
         final_timestamps = []
-
+        final_instances = []
         for _, row in merged_df.iterrows():
             cam_image = v2.CameraImageComponent.from_dict(row)
             cam_seg = v2.CameraSegmentationLabelComponent.from_dict(row)
@@ -83,11 +90,13 @@ def main():
             final_timestamps.append(row['key.frame_timestamp_micros'])
             final_images.append(img_rgb)
             final_segmentations.append(semantic_label)
-
+            final_instances.append(instance_label)
+            
         image_seg_pairs = {
             "ts": final_timestamps,
             "image": final_images,
-            "segmentation": final_segmentations
+            "segmentation": final_segmentations,
+            "instance": final_instances,
         }
 
         ALPHA = 0.5  # Transparency of the segmentation mask (0.0 = invisible, 1.0 = solid)
@@ -103,17 +112,27 @@ def main():
         num_frames = len(image_seg_pairs["ts"])
 
         # Iterate using zip to get image and mask simultaneously
-        for i, (img_rgb, seg_mask) in enumerate(zip(image_seg_pairs["image"], image_seg_pairs["segmentation"])):
+        for i, (img_rgb, seg_mask, instance_mask) in enumerate(zip(image_seg_pairs["image"], image_seg_pairs["segmentation"], image_seg_pairs["instance"])):
             
             img_rgb_uint8 = img_rgb.astype(np.uint8)
             if seg_mask.ndim == 3:
                 seg_mask = np.squeeze(seg_mask)
 
-            colored_mask_rgb = camera_segmentation_utils.semantic_label_to_rgb(seg_mask)
+            # colored_mask_rgb = camera_segmentation_utils.semantic_label_to_rgb(seg_mask)
+            colored_mask_rgb = camera_segmentation_utils.panoptic_label_to_rgb(semantic_label=seg_mask, instance_label=instance_mask)
             img_pil = Image.fromarray(img_rgb_uint8)
-            seg_pil = Image.fromarray(colored_mask_rgb)
-            img_pil.save(os.path.join(output_dir, 'images', f'{context_name}_{image_seg_pairs["ts"][i]}.png'))
-            seg_pil.save(os.path.join(output_dir, 'semseg', f'{context_name}_{image_seg_pairs["ts"][i]}.png'))
+            # seg_pil = Image.fromarray(colored_mask_rgb)
+            # print(instance_mask.shape, instance_mask.dtype, np.min(instance_mask), np.max(instance_mask))
+            # instance_pil = Image.fromarray(instance_mask)
+            
+            if not no_rgb:
+                img_pil.save(os.path.join(output_dir, 'images', f'{context_name}_{image_seg_pairs["ts"][i]}.png'))
+            if not no_semseg:
+                # seg_pil.save(os.path.join(output_dir, 'semseg', f'{context_name}_{image_seg_pairs["ts"][i]}.png'))
+                cv2.imwrite(os.path.join(output_dir, 'semseg', f'{context_name}_{image_seg_pairs["ts"][i]}.png'), seg_mask)
+            if not no_instance:
+                # instance_pil.save(os.path.join(output_dir, 'insseg', f'{context_name}_{image_seg_pairs["ts"][i]}.png'))
+                cv2.imwrite(os.path.join(output_dir, 'insseg', f'{context_name}_{image_seg_pairs["ts"][i]}.png'), instance_mask)
             beta = 1.0 - ALPHA
             overlay_rgb = cv2.addWeighted(img_rgb_uint8, beta, colored_mask_rgb, ALPHA, 0)
 
