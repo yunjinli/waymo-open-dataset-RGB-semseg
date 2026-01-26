@@ -54,8 +54,8 @@ def main():
         subprocess.run(['mkdir', '-p', './tmp/camera_segmentation'])
         subprocess.run(['mkdir', '-p', './tmp/camera_image'])
 
-        subprocess.run(['gsutil', '-m', 'cp', f'gs://waymo_open_dataset_v_2_0_1/training/camera_segmentation/{context_name}.parquet', './tmp/camera_segmentation/'])
-        subprocess.run(['gsutil', '-m', 'cp', f'gs://waymo_open_dataset_v_2_0_1/training/camera_image/{context_name}.parquet', './tmp/camera_image/'])
+        subprocess.run(['gsutil', '-m', 'cp', f'gs://waymo_open_dataset_v_2_0_1/{mode}/camera_segmentation/{context_name}.parquet', './tmp/camera_segmentation/'])
+        subprocess.run(['gsutil', '-m', 'cp', f'gs://waymo_open_dataset_v_2_0_1/{mode}/camera_image/{context_name}.parquet', './tmp/camera_image/'])
 
         merged_df = v2.merge(read(context_name=context_name, tag='camera_image'), read(context_name=context_name, tag='camera_segmentation'))
 
